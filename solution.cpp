@@ -6,84 +6,65 @@
 #include <cstring>
 using namespace std;
 
-class MaxFlowSolver {
+class EdgeDisjointPathsSolver {
 private:
     struct Edge {
-        int to, cap, rev;
+        int to, rev;
+        bool used;
     };
     
     vector<vector<Edge>> graph;
-    vector<int> level, iter;
+    vector<int> parent, parent_edge;
     int n;
     
-    void bfs(int s) {
-        level.assign(n, -1);
+    bool bfs(int s, int t) {
+        parent.assign(n, -1);
+        parent_edge.assign(n, -1);
         queue<int> q;
-        level[s] = 0;
         q.push(s);
+        parent[s] = s;
         
         while (!q.empty()) {
             int v = q.front();
             q.pop();
-            for (const Edge& e : graph[v]) {
-                if (e.cap > 0 && level[e.to] < 0) {
-                    level[e.to] = level[v] + 1;
+            for (int i = 0; i < graph[v].size(); i++) {
+                Edge& e = graph[v][i];
+                if (!e.used && parent[e.to] == -1) {
+                    parent[e.to] = v;
+                    parent_edge[e.to] = i;
+                    if (e.to == t) return true;
                     q.push(e.to);
                 }
             }
         }
-    }
-    
-    int dfs(int v, int t, int f) {
-        if (v == t) return f;
-        for (int& i = iter[v]; i < graph[v].size(); i++) {
-            Edge& e = graph[v][i];
-            if (e.cap > 0 && level[v] < level[e.to]) {
-                int d = dfs(e.to, t, min(f, e.cap));
-                if (d > 0) {
-                    e.cap -= d;
-                    graph[e.to][e.rev].cap += d;
-                    return d;
-                }
-            }
-        }
-        return 0;
+        return false;
     }
     
 public:
-    MaxFlowSolver(int n) : n(n) {
+    EdgeDisjointPathsSolver(int n) : n(n) {
         graph.resize(n);
     }
     
-    void add_edge(int from, int to, int cap) {
-        graph[from].push_back({to, cap, (int)graph[to].size()});
-        graph[to].push_back({from, 0, (int)graph[from].size() - 1});
+    void add_undirected_edge(int from, int to) {
+        graph[from].push_back({to, (int)graph[to].size(), false});
+        graph[to].push_back({from, (int)graph[from].size() - 1, false});
     }
     
-    void add_undirected_edge(int from, int to, int cap) {
-        // Add two directed edges for undirected edge
-        add_edge(from, to, cap);
-        add_edge(to, from, cap);
-    }
-    
-    int max_flow(int s, int t) {
+    int max_edge_disjoint_paths(int s, int t) {
         int flow = 0;
-        while (true) {
-            bfs(s);
-            if (level[t] < 0) return flow;
-            iter.assign(n, 0);
-            while (true) {
-                int f = dfs(s, t, 1e9);
-                if (f == 0) break;
-                flow += f;
+        while (bfs(s, t)) {
+            flow++;
+            // Mark the path as used
+            int v = t;
+            while (v != s) {
+                int u = parent[v];
+                int edge_idx = parent_edge[v];
+                graph[u][edge_idx].used = true;
+                graph[v][graph[u][edge_idx].rev].used = true;
+                v = u;
             }
         }
-    }
-    
-    void clear() {
-        for (int i = 0; i < n; i++) {
-            graph[i].clear();
-        }
+        return flow;
     }
 };
 
@@ -108,11 +89,11 @@ int main() {
     // Calculate max flow for all pairs a < b
     for (int a = 0; a < n; a++) {
         for (int b = a + 1; b < n; b++) {
-            MaxFlowSolver solver(n);
+            EdgeDisjointPathsSolver solver(n);
             for (auto& edge : edges) {
-                solver.add_undirected_edge(edge.first, edge.second, 1);
+                solver.add_undirected_edge(edge.first, edge.second);
             }
-            int flow = solver.max_flow(a, b);
+            int flow = solver.max_edge_disjoint_paths(a, b);
             total += flow;
         }
     }
