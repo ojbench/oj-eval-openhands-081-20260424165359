@@ -6,65 +6,188 @@
 #include <cstring>
 using namespace std;
 
-class EdgeDisjointPathsSolver {
+class MaxFlowSolver {
 private:
     struct Edge {
-        int to, rev;
-        bool used;
+        int to, cap, rev;
     };
     
     vector<vector<Edge>> graph;
-    vector<int> parent, parent_edge;
+    vector<int> level, iter;
     int n;
     
-    bool bfs(int s, int t) {
-        parent.assign(n, -1);
-        parent_edge.assign(n, -1);
+    void bfs(int s) {
+        level.assign(n, -1);
         queue<int> q;
+        level[s] = 0;
         q.push(s);
-        parent[s] = s;
         
         while (!q.empty()) {
             int v = q.front();
             q.pop();
-            for (int i = 0; i < graph[v].size(); i++) {
-                Edge& e = graph[v][i];
-                if (!e.used && parent[e.to] == -1) {
-                    parent[e.to] = v;
-                    parent_edge[e.to] = i;
-                    if (e.to == t) return true;
+            for (const Edge& e : graph[v]) {
+                if (e.cap > 0 && level[e.to] < 0) {
+                    level[e.to] = level[v] + 1;
                     q.push(e.to);
                 }
             }
         }
-        return false;
+    }
+    
+    int dfs(int v, int t, int f) {
+        if (v == t) return f;
+        for (int& i = iter[v]; i < graph[v].size(); i++) {
+            Edge& e = graph[v][i];
+            if (e.cap > 0 && level[v] < level[e.to]) {
+                int d = dfs(e.to, t, min(f, e.cap));
+                if (d > 0) {
+                    e.cap -= d;
+                    graph[e.to][e.rev].cap += d;
+                    return d;
+                }
+            }
+        }
+        return 0;
     }
     
 public:
-    EdgeDisjointPathsSolver(int n) : n(n) {
+    MaxFlowSolver(int n) : n(n) {
         graph.resize(n);
     }
     
-    void add_undirected_edge(int from, int to) {
-        graph[from].push_back({to, (int)graph[to].size(), false});
-        graph[to].push_back({from, (int)graph[from].size() - 1, false});
+    void add_edge(int from, int to, int cap) {
+        graph[from].push_back({to, cap, (int)graph[to].size()});
+        graph[to].push_back({from, 0, (int)graph[from].size() - 1});
     }
     
-    int max_edge_disjoint_paths(int s, int t) {
+    void add_undirected_edge(int from, int to, int cap) {
+        add_edge(from, to, cap);
+        add_edge(to, from, cap);
+    }
+    
+    int max_flow(int s, int t) {
         int flow = 0;
-        while (bfs(s, t)) {
-            flow++;
-            // Mark the path as used
-            int v = t;
-            while (v != s) {
-                int u = parent[v];
-                int edge_idx = parent_edge[v];
-                graph[u][edge_idx].used = true;
-                graph[v][graph[u][edge_idx].rev].used = true;
-                v = u;
+        while (true) {
+            bfs(s);
+            if (level[t] < 0) return flow;
+            iter.assign(n, 0);
+            while (true) {
+                int f = dfs(s, t, 1e9);
+                if (f == 0) break;
+                flow += f;
             }
         }
-        return flow;
+    }
+    
+    void get_min_cut(int s, vector<bool>& cut) {
+        cut.assign(n, false);
+        queue<int> q;
+        q.push(s);
+        cut[s] = true;
+        
+        while (!q.empty()) {
+            int v = q.front();
+            q.pop();
+            for (const Edge& e : graph[v]) {
+                if (e.cap > 0 && !cut[e.to]) {
+                    cut[e.to] = true;
+                    q.push(e.to);
+                }
+            }
+        }
+    }
+};
+
+class GomoryHuTree {
+private:
+    int n;
+    vector<vector<int>> tree;
+    vector<vector<int>> max_flow_matrix;
+    
+public:
+    GomoryHuTree(int n) : n(n) {
+        tree.resize(n, vector<int>(n, 0));
+        max_flow_matrix.resize(n, vector<int>(n, 0));
+    }
+    
+    vector<vector<int>> build(const vector<pair<int, int>>& edges) {
+        // Initialize parent array for tree construction
+        vector<int> parent(n);
+        for (int i = 1; i < n; i++) {
+            parent[i] = 0;
+        }
+        
+        // Build Gomory-Hu tree
+        for (int s = 1; s < n; s++) {
+            int t = parent[s];
+            
+            // Create flow network
+            MaxFlowSolver solver(n);
+            for (auto& edge : edges) {
+                solver.add_undirected_edge(edge.first, edge.second, 1);
+            }
+            
+            // Compute max flow and min cut
+            int flow = solver.max_flow(s, t);
+            
+            // Get min cut
+            vector<bool> cut;
+            solver.get_min_cut(s, cut);
+            
+            // Update tree
+            for (int i = 0; i < n; i++) {
+                if (i != s && parent[i] == t && cut[i]) {
+                    parent[i] = s;
+                }
+            }
+            
+            // Set tree edge weight
+            tree[s][t] = tree[t][s] = flow;
+        }
+        
+        // Compute all-pairs max flow from tree
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                max_flow_matrix[i][j] = max_flow_matrix[j][i] = get_tree_max_flow(i, j);
+            }
+        }
+        
+        return max_flow_matrix;
+    }
+    
+private:
+    int get_tree_max_flow(int u, int v) {
+        // Find minimum edge weight on path from u to v in tree
+        int min_flow = 1e9;
+        vector<bool> visited(n, false);
+        queue<int> q;
+        vector<int> parent(n, -1);
+        
+        q.push(u);
+        visited[u] = true;
+        
+        while (!q.empty() && !visited[v]) {
+            int curr = q.front();
+            q.pop();
+            
+            for (int next = 0; next < n; next++) {
+                if (tree[curr][next] > 0 && !visited[next]) {
+                    visited[next] = true;
+                    parent[next] = curr;
+                    q.push(next);
+                    if (next == v) break;
+                }
+            }
+        }
+        
+        // Find minimum edge weight on the path
+        int curr = v;
+        while (curr != u && parent[curr] != -1) {
+            min_flow = min(min_flow, tree[curr][parent[curr]]);
+            curr = parent[curr];
+        }
+        
+        return min_flow;
     }
 };
 
@@ -84,17 +207,13 @@ int main() {
         edges.push_back({a, b});
     }
     
-    long long total = 0;
+    GomoryHuTree ght(n);
+    vector<vector<int>> max_flows = ght.build(edges);
     
-    // Calculate max flow for all pairs a < b
+    long long total = 0;
     for (int a = 0; a < n; a++) {
         for (int b = a + 1; b < n; b++) {
-            EdgeDisjointPathsSolver solver(n);
-            for (auto& edge : edges) {
-                solver.add_undirected_edge(edge.first, edge.second);
-            }
-            int flow = solver.max_edge_disjoint_paths(a, b);
-            total += flow;
+            total += max_flows[a][b];
         }
     }
     
