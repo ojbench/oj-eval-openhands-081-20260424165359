@@ -15,7 +15,6 @@ private:
     vector<vector<Edge>> graph;
     vector<int> level, iter;
     int n;
-    vector<pair<int, int>> original_edges;
     
     void bfs(int s) {
         level.assign(n, -1);
@@ -62,7 +61,6 @@ public:
     }
     
     void add_undirected_edge(int from, int to, int cap) {
-        original_edges.push_back({from, to});
         // Add two directed edges for undirected edge
         add_edge(from, to, cap);
         add_edge(to, from, cap);
@@ -82,13 +80,9 @@ public:
         }
     }
     
-    void reset() {
-        // Clear and rebuild graph
-        graph.clear();
-        graph.resize(n);
-        for (auto& edge : original_edges) {
-            add_edge(edge.first, edge.second, 1);
-            add_edge(edge.second, edge.first, 1);
+    void clear() {
+        for (int i = 0; i < n; i++) {
+            graph[i].clear();
         }
     }
 };
@@ -100,7 +94,6 @@ int main() {
     int n, m;
     cin >> n >> m;
     
-    MaxFlowSolver solver(n);
     vector<pair<int, int>> edges;
     
     for (int i = 0; i < m; i++) {
@@ -108,7 +101,6 @@ int main() {
         cin >> a >> b;
         a--; b--;
         edges.push_back({a, b});
-        solver.add_undirected_edge(a, b, 1);
     }
     
     long long total = 0;
@@ -116,7 +108,10 @@ int main() {
     // Calculate max flow for all pairs a < b
     for (int a = 0; a < n; a++) {
         for (int b = a + 1; b < n; b++) {
-            solver.reset();
+            MaxFlowSolver solver(n);
+            for (auto& edge : edges) {
+                solver.add_undirected_edge(edge.first, edge.second, 1);
+            }
             int flow = solver.max_flow(a, b);
             total += flow;
         }
